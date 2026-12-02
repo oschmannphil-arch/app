@@ -176,3 +176,30 @@ describe('Parser: Ausfall anderer Kurse in der Info', () => {
     expect(stunde('MAT2', 'fällt aus').entfaellt).toBe(true);
   });
 });
+
+describe('Parser: Vertretung ist kein Ausfall', () => {
+  const stunde = (le: string, info: string, fa = 'DEU1') => {
+    const g = parse(`<WplanVp><Kopf><zeitstempel>x</zeitstempel></Kopf><Klassen>
+<Kl><Kurz>12/5</Kurz><Kurse><Ku><KKz>DEU1</KKz></Ku></Kurse><Pl>
+<Std><St>3</St><Beginn>09:05</Beginn><Ende>09:50</Ende><Fa>${fa}</Fa>${le}<Ra>124</Ra><Nr></Nr><If>${info}</If></Std>
+</Pl></Kl></Klassen></WplanVp>`);
+    return g.klassen[0].stunden[0];
+  };
+  it('"Frau X fällt aus" mit Vertretungslehrkraft ist Vertretung', () => {
+    const l = stunde('<Le LeAe="Got">Weis</Le>', 'Frau Gottschalt fällt aus');
+    expect(l.entfaellt).toBe(false);
+    expect(l.status).toBe('VERTRETUNG');
+  });
+  it('Aufgaben bei der Vertretungslehrkraft sind kein Ausfall', () => {
+    expect(stunde('<Le LeAe="Got">Weis</Le>', 'Aufgaben bearbeiten').entfaellt).toBe(false);
+  });
+  it('harte Zeichen bleiben Ausfall', () => {
+    expect(stunde('<Le LeAe="Got">Weis</Le>', 'entfällt').entfaellt).toBe(true);
+    expect(stunde('<Le LeAe="Got">---</Le>', 'fällt aus').entfaellt).toBe(true);
+    expect(stunde('<Le LeAe="Got">Weis</Le>', 'Aufgaben in Moodle').entfaellt).toBe(true);
+    expect(stunde('<Le LeAe="Got">Weis</Le>', '', '---').entfaellt).toBe(true);
+  });
+  it('ohne Vertretungslehrkraft bleibt "fällt aus" ein Ausfall', () => {
+    expect(stunde('<Le>Got</Le>', 'fällt aus').entfaellt).toBe(true);
+  });
+});

@@ -50,6 +50,11 @@ const KEIN_UNTERRICHT = /kein(e|en)?\s+unterricht/;
 const FAELLT_AUS = /f(?:ä|ae)llt(?![\p{L}\p{N}]).{0,30}?[^\p{L}\p{N}]aus(?![\p{L}\p{N}])/u;
 /** Hinweise auf eine Klausur im Infotext der Stunde. */
 const KLAUSUR_WOERTER = /klausur|klassenarbeit/;
+/**
+ * Zeichen, die auch dann einen Ausfall bedeuten, wenn eine Vertretungslehrkraft eingetragen ist:
+ * ausdrücklich "entfällt", kein Unterricht, Aufgaben/Unterricht von zu Hause oder online.
+ */
+const HARTER_AUSFALL = /entf(?:ä|ae)llt|kein(?:e|en)?\s+unterricht|moodle|online|distanz|zuhause|zu hause|homeoffice/;
 /** Eindeutige Wendungen – hier reicht ein Teilstring. */
 const ENTFALL_PHRASEN = [...AUSFALL_PHRASEN, 'ausfall', 'absage', 'abgesagt', 'zu hause'];
 
@@ -243,7 +248,13 @@ function klasseElement(kl: Element): KlassenPlan | null {
     // wegen Wörtern wie "Aufgaben" als Ausfall gelten – nur bei ausdrücklichem Entfall.
     const istKlausur = KLAUSUR_WOERTER.test(gesamtText);
     const explizitEntfall = ENTFALL_PHRASEN.some((p) => infoText.includes(p)) || hatStrich;
-    const entfaelltFinal = istKlausur ? explizitEntfall : hatEntfallInfo || hatStrich || istAusfallFlag;
+    // Vertretung: Eine andere, echte Lehrkraft ist eingetragen ("Le" mit LeAe). Dann findet die Stunde
+    // statt – auch wenn die Info sagt, wer fehlt ("Frau X fällt aus") oder dass Aufgaben bearbeitet
+    // werden. Nur harte Zeichen (entfällt, online, "---", Ausfall-Kennzeichen) zählen.
+    const vertretungslehrkraft =
+      hatAttribut(lehrerEl, 'LeAe') && /\p{L}/u.test(lehrer) && lehrer.trim() !== '---' && !ENTFALL_WOERTER_LEHRER.test(lehrerRoh.toLowerCase());
+    const harterAusfall = attr(std, 'Ausfall') === '1' || hatStrich || fach.trim() === '' || nurStr || HARTER_AUSFALL.test(infoText);
+    const entfaelltFinal = istKlausur ? explizitEntfall : vertretungslehrkraft ? harterAusfall : hatEntfallInfo || hatStrich || istAusfallFlag;
 
     let fachGeaendert = hatAttribut(fachEl, 'FaAe');
     const raumGeaendertAttribut = hatAttribut(raumEl, 'RaAe');
