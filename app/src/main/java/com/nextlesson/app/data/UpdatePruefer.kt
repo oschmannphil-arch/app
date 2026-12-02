@@ -26,30 +26,54 @@ object UpdatePruefer {
     private const val KEY_GROESSE = "gefunden_groesse"
     private const val KEY_BENACHRICHTIGT = "benachrichtigt_build"
 
+    /** Das APK-Angebot eines Releases, falls es eins mit unserer APK ist. */
+    private fun angebotAus(release: org.json.JSONObject): UpdateAngebot? {
+        val build = UpdateInfo.buildAusTag(release.optString("tag_name")) ?: return null
+        val assets = release.optJSONArray("assets") ?: return null
+        for (j in 0 until assets.length()) {
+            val asset = assets.getJSONObject(j)
+            if (asset.optString("name") == APK_NAME) {
+                return UpdateAngebot(build, asset.getString("browser_download_url"), asset.optLong("size", 0L))
+            }
+        }
+        return null
+    }
+
+    /** Wie viele Builds nach dem neuesten der Liste einzeln nachgeschlagen werden. */
+    private const val NACHSCHLAGEN = 6
+
     /** Blockierend (aus Hintergrund-Thread aufrufen); wirft bei Netz- und HTTP-Fehlern. */
     fun suchen(client: OkHttpClient): UpdateAngebot? {
         val request = Request.Builder()
             .url("https://api.github.com/repos/$REPO/releases?per_page=15")
             .header("Accept", "application/vnd.github+json")
             .build()
+        var beste: UpdateAngebot? = null
         client.newCall(request).execute().use { antwort ->
             check(antwort.isSuccessful) { "HTTP ${antwort.code}" }
             val liste = JSONArray(antwort.body?.string().orEmpty())
-            var beste: UpdateAngebot? = null
             for (i in 0 until liste.length()) {
-                val release = liste.getJSONObject(i)
-                val build = UpdateInfo.buildAusTag(release.optString("tag_name")) ?: continue
-                if (beste != null && build <= beste.build) continue
-                val assets = release.optJSONArray("assets") ?: continue
-                for (j in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(j)
-                    if (asset.optString("name") == APK_NAME) {
-                        beste = UpdateAngebot(build, asset.getString("browser_download_url"), asset.optLong("size", 0L))
-                    }
-                }
+                val angebot = angebotAus(liste.getJSONObject(i)) ?: continue
+                if (beste == null || angebot.build > beste!!.build) beste = angebot
             }
-            return beste
         }
+        // Die Release-Liste von GitHub hinkt neuen Releases manchmal Minuten bis Stunden hinterher,
+        // während das einzelne Release schon da ist. Darum die nächsten Build-Nummern einzeln abfragen.
+        val start = beste?.build ?: return null
+        for (build in start + 1..start + NACHSCHLAGEN) {
+            val einzeln = Request.Builder()
+                .url("https://api.github.com/repos/$REPO/releases/tags/build-$build")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            val gefunden = runCatching {
+                client.newCall(einzeln).execute().use { antwort ->
+                    if (!antwort.isSuccessful) null
+                    else angebotAus(org.json.JSONObject(antwort.body?.string().orEmpty()))
+                }
+            }.getOrNull() ?: continue
+            if (gefunden.build > beste!!.build) beste = gefunden
+        }
+        return beste
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
