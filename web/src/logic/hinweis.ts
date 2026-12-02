@@ -35,6 +35,23 @@ export function hinweisKurz(l: Lesson): string {
   return [...new Set(saetze)].join('; ');
 }
 
+/**
+ * Entfernt aus [text] die Teile, in denen ein ANDERER Kurs ausfällt ("BIO1 Frau Petersen fällt aus").
+ * An Tagen mit Sonderveranstaltung hängt die Schule diese Liste an Stunden, die selbst normal
+ * stattfinden – sie dürfen deshalb nicht als Ausfall gelten. [eigene] sind Fach und Kurskürzel der Stunde.
+ */
+export function ohneFremdenAusfall(text: string, eigene: Set<string>): string {
+  return text
+    .split(';')
+    .filter((teil) => {
+      if (!nenntAusfall(teil)) return true;
+      const kurse = woerter(teil).map((w) => w.toLowerCase()).filter((w) => /^\p{L}{2,5}\d{1,2}$/u.test(w));
+      // Nennt der Teil keinen Kurs, gilt er der Stunde selbst; nennt er auch den eigenen, ebenso.
+      return kurse.length === 0 || kurse.some((k) => eigene.has(k));
+    })
+    .join(';');
+}
+
 /** Name zum Anzeigen: das Fach, sonst das Kurskürzel; null, wenn der Plan beides leer lässt ("---"). */
 export function anzeigeName(l: Lesson): string | null {
   if (hatBuchstabeOderZiffer(l.fach)) return l.fach;

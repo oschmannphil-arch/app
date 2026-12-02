@@ -1,4 +1,4 @@
-import { AUSFALL_PHRASEN } from './hinweis';
+import { AUSFALL_PHRASEN, ohneFremdenAusfall } from './hinweis';
 import {
   type GesamtPlan,
   GANZE_KLASSE,
@@ -213,8 +213,14 @@ function klasseElement(kl: Element): KlassenPlan | null {
 
     const raum = text(raumEl);
     const nurStr = nurStriche(fach);
-    const infoText = info.toLowerCase();
-    const gesamtText = (std.textContent ?? '').toLowerCase();
+    const infoRoh = info.toLowerCase();
+    const gesamtRoh = (std.textContent ?? '').toLowerCase();
+    // Ausfälle ANDERER Kurse in der Info ("BIO1 … fällt aus") betreffen diese Stunde nicht – außer an
+    // Klausurtagen: Dort bedeutet die Liste, wer schreibt, und wird später gesondert ausgewertet.
+    const eigeneKurse = new Set([nrZuKurs.get(nr), fach].filter((k): k is string => !!k).map((k) => k.trim().toLowerCase()).filter((k) => /[\p{L}\p{N}]/u.test(k)));
+    const klausurTag = KLAUSUR_WOERTER.test(gesamtRoh);
+    const infoText = klausurTag ? infoRoh : ohneFremdenAusfall(infoRoh, eigeneKurse);
+    const gesamtText = klausurTag ? gesamtRoh : ohneFremdenAusfall(gesamtRoh, eigeneKurse);
 
     // Priorität 1: Infotext-Keywords (ENTFALL). Geprüft werden das Info-Feld und der gesamte Text
     // der Stunde, falls die Info in einem anderen Unter-Tag gelandet ist. Kurze Wörter ("eva",

@@ -207,8 +207,14 @@ object IndiwareXmlParser {
 
             val raum = raumEl.textOrEmpty()
             val nurStriche = fach.isNotEmpty() && fach.all { !it.isLetterOrDigit() }
-            val infoText = info.lowercase()
-            val gesamtText = std.textContent.orEmpty().lowercase()
+            val infoRoh = info.lowercase()
+            val gesamtRoh = std.textContent.orEmpty().lowercase()
+            // Ausfälle ANDERER Kurse in der Info ("BIO1 … fällt aus") betreffen diese Stunde nicht – außer an
+            // Klausurtagen: Dort bedeutet die Liste, wer schreibt, und wird später gesondert ausgewertet.
+            val eigeneKurse = listOfNotNull(nrZuKurs[nr], fach).map { it.trim().lowercase() }.filter { k -> k.any { it.isLetterOrDigit() } }.toSet()
+            val klausurTag = KLAUSUR_WOERTER.containsMatchIn(gesamtRoh)
+            val infoText = if (klausurTag) infoRoh else ohneFremdenAusfall(infoRoh, eigeneKurse)
+            val gesamtText = if (klausurTag) gesamtRoh else ohneFremdenAusfall(gesamtRoh, eigeneKurse)
             
             // Priorität 1: Infotext-Keywords (ENTFALL)
             // Wir prüfen sowohl das Info-Feld als auch den gesamten Text der Stunde (gesamtText),

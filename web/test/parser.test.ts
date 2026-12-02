@@ -155,3 +155,24 @@ describe('Blöcke', () => {
     expect(getrennt).toHaveLength(2);
   });
 });
+
+describe('Parser: Ausfall anderer Kurse in der Info', () => {
+  const stunde = (fach: string, info: string) => {
+    const g = parse(`<WplanVp><Kopf><zeitstempel>x</zeitstempel></Kopf><Klassen>
+<Kl><Kurz>12/5</Kurz><Kurse><Ku><KKz>${fach}</KKz></Ku></Kurse><Pl>
+<Std><St>6</St><Beginn>11:45</Beginn><Ende>12:30</Ende><Fa>${fach}</Fa><Le>Weis</Le><Ra>225</Ra><Nr></Nr><If>${info}</If></Std>
+</Pl></Kl></Klassen></WplanVp>`);
+    return g.klassen[0].stunden[0];
+  };
+  const liste = 'Ausgabe Leistungsnachweise 3. KHJ (Schüler, die zur Wannsee-Konferenz sind, erhalten ihn am Dienstag; BIO1 Frau Petersen fällt aus; BIO2 Frau Braumann fällt aus; DEU1 Frau Gottschalt fällt aus; ENG4 Herr Pichottky fällt aus; MAT1 Herr Munser fällt aus';
+
+  it('Ausgabe Leistungsnachweise (KlSt) fällt nicht aus', () => {
+    expect(stunde('KlSt', liste).entfaellt).toBe(false);
+  });
+  it('der eigene Kurs in der Liste fällt weiterhin aus', () => {
+    expect(stunde('DEU1', liste).entfaellt).toBe(true);
+  });
+  it('"fällt aus" ohne Kursnamen gilt der Stunde selbst', () => {
+    expect(stunde('MAT2', 'fällt aus').entfaellt).toBe(true);
+  });
+});
