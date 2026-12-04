@@ -18,6 +18,8 @@ export type PlanResult =
 export interface Konfiguration {
   /** Adresse des Proxys (ohne Schrägstrich am Ende); leer = direkt abrufen. */
   proxyUrl: string;
+  /** Fest eingestellte Schulnummer (öffentlich, kein Geheimnis); leer = Eingabefeld in der Anmeldung. */
+  schulnummer: string;
 }
 
 let konfig: Konfiguration | null = null;
@@ -28,13 +30,13 @@ export async function konfigurationLaden(): Promise<Konfiguration> {
     const r = await fetch('config.json', { cache: 'no-cache' });
     if (r.ok) {
       const j = (await r.json()) as Partial<Konfiguration>;
-      konfig = { proxyUrl: (j.proxyUrl ?? '').trim().replace(/\/+$/, '') };
+      konfig = { proxyUrl: (j.proxyUrl ?? '').trim().replace(/\/+$/, ''), schulnummer: String(j.schulnummer ?? '').trim() };
       return konfig;
     }
   } catch {
     /* keine Konfiguration: direkt */
   }
-  konfig = { proxyUrl: '' };
+  konfig = { proxyUrl: '', schulnummer: '' };
   return konfig;
 }
 

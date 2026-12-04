@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { konfigurationLaden } from '../services/api';
 import type { KursInfo, Zugang } from '../logic/models';
 import { deutschesDatum, langesDatum } from '../logic/zeit';
 import { AndroidDownload } from './androidapp';
@@ -10,7 +11,13 @@ export function Anmeldung(p: { start: Zugang | null; onSpeichern: (z: Zugang) =>
   const [schule, setSchule] = useState(p.start?.schulnummer ?? '');
   const [benutzer, setBenutzer] = useState(p.start?.benutzername ?? '');
   const [passwort, setPasswort] = useState(p.start?.passwort ?? '');
-  const fertig = schule.trim() !== '' && benutzer.trim() !== '' && passwort.trim() !== '';
+  // Ist die Schule fest eingestellt (config.json), entfällt das Feld.
+  const [fest, setFest] = useState('');
+  useEffect(() => {
+    void konfigurationLaden().then((k) => setFest(k.schulnummer));
+  }, []);
+  const schulnummer = fest || schule.trim();
+  const fertig = schulnummer !== '' && benutzer.trim() !== '' && passwort.trim() !== '';
   return (
     <div class="seite">
       <div class="karte stapel">
@@ -18,10 +25,10 @@ export function Anmeldung(p: { start: Zugang | null; onSpeichern: (z: Zugang) =>
         <div class="klein">
           Das sind die Zugangsdaten deiner Schule für den Vertretungsplan (stundenplan24.de). Sie bleiben auf diesem Gerät gespeichert und gehen nur an den Plan-Server deiner Schule – über den kleinen Weiterleitungsdienst dieser App.
         </div>
-        <label class="feld">Schulnummer<input type="text" inputMode="numeric" value={schule} onInput={(e) => setSchule((e.target as HTMLInputElement).value)} autocomplete="off" /></label>
+        {!fest && <label class="feld">Schulnummer<input type="text" inputMode="numeric" value={schule} onInput={(e) => setSchule((e.target as HTMLInputElement).value)} autocomplete="off" /></label>}
         <label class="feld">Benutzername<input type="text" value={benutzer} onInput={(e) => setBenutzer((e.target as HTMLInputElement).value)} autocapitalize="off" autocomplete="username" /></label>
         <label class="feld">Passwort<input type="password" value={passwort} onInput={(e) => setPasswort((e.target as HTMLInputElement).value)} autocomplete="current-password" /></label>
-        <button class="knopf voll breit" disabled={!fertig} onClick={() => p.onSpeichern({ schulnummer: schule.trim(), benutzername: benutzer.trim(), passwort })}>
+        <button class="knopf voll breit" disabled={!fertig} onClick={() => p.onSpeichern({ schulnummer, benutzername: benutzer.trim(), passwort })}>
           Speichern und Plan laden
         </button>
         {p.onAbbrechen && <button class="knopf breit" onClick={p.onAbbrechen}>Abbrechen</button>}
