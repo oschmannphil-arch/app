@@ -83,7 +83,10 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
     private val credentialsStore by lazy { CredentialsStore(app) }
     private val kursSelectionStore = KursSelectionStore(app)
     private val aenderungsTracker = AenderungsTracker(app)
+    private val aenderungsVerlauf = com.nextlesson.app.data.AenderungsVerlauf(app)
     private val widgetDataStore = WidgetDataStore(app)
+    // Die frühere Ausfall-Statistik ist entfernt – ihre gespeicherten Daten werden gelöscht.
+    init { app.deleteSharedPreferences("ausfall_statistik") }
     private val repository = IndiwareRepository(app)
 
     /** Laufende Ladevorgänge – ein neuer ersetzt den alten, damit kein veraltetes Ergebnis überschreibt. */
@@ -215,6 +218,7 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
         val alteSchule = credentialsStore.laden()?.schulnummer
         credentialsStore.speichern(creds)
         aenderungsTracker.zuruecksetzen()
+        aenderungsVerlauf.zuruecksetzen()
         // Die Kurswahl gehört zur Schule: Kurs-IDs einer anderen Schule passen auf nichts und
         // ließen den Plan leer ("kein Plan gefunden") – dann lieber gleich neu wählen lassen.
         if (alteSchule != null && alteSchule != creds.schulnummer) {
@@ -234,6 +238,25 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
      * nächsten Stunde". Sucht bis zu zwei Wochen voraus (nur, soweit Pläne veröffentlicht
      * sind); null, wenn nichts gefunden wurde.
      */
+    /**
+     * Datum des nächsten Unterrichts im Fach [fach] ab morgen – Vorschlag fürs Fälligkeitsdatum einer
+     * Hausaufgabe. Sucht bis zu zwei Wochen voraus; null, wenn nichts gefunden wurde.
+     */
+    suspend fun naechsterBlockFuerFach(fach: String): LocalDate? {
+        val creds = withContext(Dispatchers.IO) { credentialsStore.laden() } ?: return null
+        val kurse = kursSelectionStore.laden()
+        for (versatz in 0 until 14 step 4) {
+            val tage = repository.holeTage(creds, LocalDate.now().plusDays(1L + versatz), anzahl = minOf(4, 14 - versatz))
+            val treffer = withContext(Dispatchers.Default) {
+                tage.firstOrNull { (_, ergebnis) ->
+                    ergebnis is PlanResult.Success && ergebnis.plan.tagesplanFuer(kurse).hatFach(fach)
+                }?.first
+            }
+            if (treffer != null) return treffer
+        }
+        return null
+    }
+
     suspend fun naechsteStundeVon(lesson: Lesson, nach: LocalDate): LocalDate? {
         val creds = withContext(Dispatchers.IO) { credentialsStore.laden() } ?: return null
         val kurse = kursSelectionStore.laden()
@@ -256,6 +279,7 @@ class PlanViewModel(app: Application) : AndroidViewModel(app) {
         kursSelectionStore.speichern(kursIds)
         // Der alte Änderungs-Stand bezog sich auf andere Kurse und würde sonst Fehlalarme geben.
         aenderungsTracker.zuruecksetzen()
+        aenderungsVerlauf.zuruecksetzen()
         _wochenZustand.value = WochenZustand.NichtGeladen
 
         if (kursIds.isEmpty()) {

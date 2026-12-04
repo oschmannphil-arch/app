@@ -8,6 +8,17 @@ object FachName {
 
     private val WORT = Regex("[a-zäöüß]+")
 
+    /**
+     * Meinen [a] und [b] dasselbe Fach? Gleicher Schlüssel ("GEO2" = "Geo"), oder beide haben dasselbe
+     * Symbol ("Ma" = "Mathematik" = "MAT2").
+     */
+    fun gleich(a: String, b: String): Boolean {
+        if (schluessel(a).isEmpty() || schluessel(b).isEmpty()) return false
+        if (schluessel(a) == schluessel(b)) return true
+        val sa = FachSymbole.fuer(a)
+        return sa != null && sa == FachSymbole.fuer(b)
+    }
+
     /** "GEO2" → "geo", "Geo" → "geo", "spo2_3JU" → "spo". */
     fun schluessel(fach: String): String = WORT.find(fach.lowercase())?.value ?: fach.trim().lowercase()
 
@@ -22,6 +33,21 @@ object FachName {
             .values
             .map { gruppe -> gruppe.firstOrNull { n -> n.none { it.isDigit() } } ?: gruppe.first() }
             .sortedBy { it.lowercase() }
+}
+
+/** Eigene Anzeigenamen der Fächer (Einstellungen → Eigene Fachnamen) – auch für Widget und Meldungen. */
+object EigeneFachNamen {
+
+    /** Fach-Schlüssel → eigener Name, so wie [DesignStore] sie speichert. */
+    fun laden(context: android.content.Context): Map<String, String> =
+        (context.applicationContext.getSharedPreferences("design", android.content.Context.MODE_PRIVATE)
+            .getStringSet("fach_namen", emptySet()) ?: emptySet()).mapNotNull { s ->
+            val i = s.indexOf('=')
+            if (i > 0 && i < s.length - 1) s.substring(0, i) to s.substring(i + 1) else null
+        }.toMap()
+
+    /** Der eigene Name für [fach], sonst [fach] selbst. */
+    fun anwenden(namen: Map<String, String>, fach: String): String = namen[FachName.schluessel(fach)] ?: fach
 }
 
 /** Farbton-Umrechnung für die Farbthemen (rein rechnerisch, damit testbar). */
@@ -44,5 +70,17 @@ object Farbton {
             kaltZiel + (farbton - KALT_BASIS)
         }
         return ((ergebnis % 360f) + 360f) % 360f
+    }
+}
+
+/** Vorschläge fürs Fach-Feld: Fächer, die zur Eingabe passen – erst die, die so anfangen, dann die übrigen Treffer. */
+object FachVorschlaege {
+
+    fun filtern(alle: List<String>, eingabe: String, max: Int = 8): List<String> {
+        val e = eingabe.trim()
+        if (e.isEmpty()) return emptyList()
+        val passend = alle.filter { it.contains(e, ignoreCase = true) && !it.equals(e, ignoreCase = true) }
+        val (anfang, rest) = passend.partition { it.startsWith(e, ignoreCase = true) }
+        return (anfang.sortedBy { it.lowercase() } + rest.sortedBy { it.lowercase() }).take(max)
     }
 }

@@ -122,6 +122,34 @@ object Patchnotes {
                 "Kurs-Hinweis nach dem Halbjahreswechsel meldet sich erst, wenn der Befund sicher ist.",
                 "Noten: Abi-Rechner mit der Formel Durchschnitt × 40; für Klasse 5–10 ein passenderer Startwert (35 %)."
             )
+        ),
+        PatchEintrag(
+            id = 12,
+            titel = "Änderungen im Blick, Plan als Bild, Web-App",
+            punkte = listOf(
+                "Heute: „Seit gestern geändert“ zeigt, was sich im Plan gegenüber einem früheren Tag verändert hat (ab dem zweiten Tag, den die App kennt).",
+                "Plan teilen: jetzt auch als Bild, z. B. für WhatsApp.",
+                "Einstellungen: aufklappbare Bereiche statt einer langen Liste.",
+                "Neu: Web-App für iPhone und Browser – Link in den Einstellungen unter „App, Update & Statistik“."
+            )
+        ),
+        PatchEintrag(
+            id = 13,
+            titel = "Diktieren, Foto-Texterkennung, mehr Anpassung",
+            punkte = listOf(
+                "Hausaufgaben: Text diktieren (Mikrofon) und Text aus dem Tafelfoto lesen lassen.",
+                "Tafelfotos: Galerie nach Fach sortiert.",
+                "Darstellung: eigenes Farbthema mit Farbton-Regler, Stundenliste kompakt/normal/groß, eigene Fachnamen.",
+                "Tablets und Querformat: Karten links, Stundenliste rechts.",
+                "Offline-Modus: Hinweis mit Alter des gespeicherten Plans, rot ab 12 Stunden."
+            )
+        ),
+        PatchEintrag(
+            id = 14,
+            titel = "Ausfall-Statistik entfernt",
+            punkte = listOf(
+                "Die Ausfall-Statistik in den Einstellungen gibt es nicht mehr; die gesammelten Daten wurden gelöscht."
+            )
         )
     )
 

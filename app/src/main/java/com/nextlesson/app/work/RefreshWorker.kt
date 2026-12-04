@@ -1,6 +1,5 @@
 package com.nextlesson.app.work
 
-import com.nextlesson.app.data.AusfallStatistik
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -8,6 +7,7 @@ import com.nextlesson.app.data.AufgabenStore
 import com.nextlesson.app.data.CredentialsStore
 import com.nextlesson.app.data.PlanKlausur
 import com.nextlesson.app.data.Aenderung
+import com.nextlesson.app.data.AenderungsVerlauf
 import com.nextlesson.app.data.Freizeit
 import com.nextlesson.app.data.FreundFreiTracker
 import com.nextlesson.app.data.FreundeStore
@@ -105,8 +105,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
         var anzeigeGeprueftUm: Long = System.currentTimeMillis()
         var naechsteGrenzzeitMillis: Long = Long.MAX_VALUE
         val klausurenProTag = HashMap<LocalDate, List<PlanKlausur>>()
-        val ausfallStatistik = AusfallStatistik(applicationContext)
-        ausfallStatistik.aufraeumen()
+        val aenderungsVerlauf = AenderungsVerlauf(applicationContext)
+        aenderungsVerlauf.aufraeumen()
 
         tage.forEach { (datum, ergebnis) ->
             val success = ergebnis as? PlanResult.Success ?: return@forEach
@@ -119,6 +119,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
             //    nichts Neues enthalten.
             if (success.aus == Quelle.NETZ) {
                 val aktuell = Aenderung.von(plan.stunden)
+                aenderungsVerlauf.vergleiche(datum, aktuell)
                 val neu = aenderungsTracker.neueAenderungen(datum, aktuell)
                 // Gemeldet wird nur, was eingeschaltet ist und noch bevorsteht.
                 fun zeigen(a: Aenderung) = a.art in gemeldeteArten && a.nochRelevant(datum, heute, jetzt)
@@ -134,9 +135,6 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
                 // Klausuren aus dem Plan (nur eigene Kurse, da der Plan schon gefiltert ist).
                 klausurenProTag[datum] = PlanKlausur.ausStunden(datum, plan.stunden)
-
-                // Für die Ausfall-Statistik (Einstellungen).
-                ausfallStatistik.merken(datum, plan.stunden)
 
                 // Neue gemeinsame Freistunde mit einem Freund (z.B. weil bei ihm etwas ausfällt).
                 // Nur rechnen, wenn sich der Plan dieses Tages oder die Auswahl geändert hat: Das

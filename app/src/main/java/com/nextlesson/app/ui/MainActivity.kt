@@ -1,5 +1,7 @@
 package com.nextlesson.app.ui
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import com.nextlesson.app.ui.theme.FarbThema
 import android.Manifest
 import android.content.Intent
@@ -141,7 +143,7 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(NAVI_SCHLEIER_HELL, NAVI_SCHLEIER_DUNKEL) { dunkel }
                 )
             }
-            NaechsteStundeTheme(dunkel = dunkel, fachFarben = design.fachFarben, fachSymbole = design.fachSymbole, farbThema = design.farbThema) {
+            NaechsteStundeTheme(dunkel = dunkel, fachFarben = design.fachFarben, fachSymbole = design.fachSymbole, farbThema = design.farbThema, eigenerTon = design.eigenerFarbton, fachNamen = design.fachNamen, listenAbstand = design.dichte.abstandDp) {
                 Surface {
                     AppInhalt(planViewModel, aufgabenViewModel, notenViewModel, sucheViewModel, freundeViewModel, design, updateViewModel, sucheOeffnen, bereichOeffnen)
                 }
@@ -421,6 +423,13 @@ private fun AppInhalt(
         FachName.zusammen(ausPlan + ausWoche + ausKursen + hausaufgaben.map { it.fach } + pruefungen.map { it.fach })
     }
 
+    // Vorschläge fürs Fach-Feld: zusätzlich alle Fächer der ganzen Schule aus dem geladenen Plan.
+    val fachVorschlaege = remember(fachNamen, zustand) {
+        val schule = (zustand as? UiZustand.Angezeigt)?.plan?.gesamt?.klassen
+            ?.flatMap { k -> k.stunden.map { it.fach } + k.kurse.map { it.fach } }.orEmpty()
+        FachName.zusammen(fachNamen + schule)
+    }
+
     val offeneAufgaben = hausaufgaben.count { !it.erledigt }
 
     val titel = when {
@@ -469,8 +478,21 @@ private fun AppInhalt(
                     }
                     val angezeigt = zustand as? UiZustand.Angezeigt
                     if (!einrichtung && tab == Tab.HEUTE && angezeigt != null) {
-                        IconButton(onClick = { teilen(context, planAlsText(angezeigt.plan), "Plan teilen") }) {
-                            Icon(Icons.Filled.Share, contentDescription = "Plan teilen")
+                        var teilenMenue by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { teilenMenue = true }) {
+                                Icon(Icons.Filled.Share, contentDescription = "Plan teilen")
+                            }
+                            DropdownMenu(expanded = teilenMenue, onDismissRequest = { teilenMenue = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Als Text") },
+                                    onClick = { teilenMenue = false; teilen(context, planAlsText(angezeigt.plan), "Plan teilen") }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Als Bild") },
+                                    onClick = { teilenMenue = false; planAlsBildTeilen(context, angezeigt.plan) }
+                                )
+                            }
                         }
                     }
                     if (!einrichtung && (tab == Tab.HEUTE || tab == Tab.PRUEFUNGEN)) {
@@ -577,6 +599,12 @@ private fun AppInhalt(
                         onModus = design::modusSetzen,
                         farbThema = design.farbThema,
                         onFarbThema = design::farbThemaSetzen,
+                        eigenerTon = design.eigenerFarbton,
+                        onEigenerTon = design::eigenerFarbtonSetzen,
+                        dichte = design.dichte,
+                        onDichte = design::dichteSetzen,
+                        fachNamenEigene = design.fachNamen,
+                        onFachName = design::fachNameSetzen,
                         fachSymbole = design.fachSymbole,
                         onFachSymbole = design::fachSymboleSetzen,
                         fachNamen = fachNamen,
@@ -646,10 +674,14 @@ private fun AppInhalt(
                 // 3. Tag eines Freundes
                 angezeigterFreund != null -> {
                     val angezeigt = zustand as? UiZustand.Angezeigt
-                    if (angezeigt != null) {
+                    // Der Tag, den man in der Heute-Ansicht gerade ansieht (per Wischen/Pfeil), nicht der Standardtag.
+                    val andererTag = angezeigt?.let { a -> tagAnsicht?.takeIf { it.datum != a.plan.datum } }
+                    if (angezeigt != null && andererTag is TagAnsicht.Leer) {
+                        TagLeerHinweis(andererTag.grund)
+                    } else if (angezeigt != null && andererTag !is TagAnsicht.Laedt) {
                         FreundTagScreen(
                             freund = angezeigterFreund,
-                            persoenlich = angezeigt.plan,
+                            persoenlich = (andererTag as? TagAnsicht.Fertig)?.plan ?: angezeigt.plan,
                             onWoche = {
                                 gruppeStart = setOf(angezeigterFreund.id)
                                 gruppeOffen = true
@@ -790,14 +822,17 @@ private fun AppInhalt(
                         onLoeschen = aufgabenViewModel::hausaufgabeLoeschen,
                         onHinzufuegen = aufgabenViewModel::hausaufgabeHinzufuegen,
                         onBearbeiten = aufgabenViewModel::hausaufgabeBearbeiten,
-                        fotoVersion = fotoVersion
+                        fotoVersion = fotoVersion,
+                        faecher = fachVorschlaege,
+                        naechsterBlock = planViewModel::naechsterBlockFuerFach
                     )
 
                     Tab.PRUEFUNGEN -> PruefungenScreen(
                         pruefungen = pruefungen,
                         onLoeschen = aufgabenViewModel::pruefungLoeschen,
                         onHinzufuegen = aufgabenViewModel::pruefungHinzufuegen,
-                        onBearbeiten = aufgabenViewModel::pruefungBearbeiten
+                        onBearbeiten = aufgabenViewModel::pruefungBearbeiten,
+                        faecher = fachVorschlaege
                     )
                 }
             }
@@ -935,6 +970,8 @@ private fun AppInhalt(
         HausaufgabeDialog(
             vorschlagFach = lesson.anzeigeName().orEmpty(),
             naechsteStunde = naechsteStunde,
+            faecher = fachVorschlaege,
+            naechsterBlock = planViewModel::naechsterBlockFuerFach,
             onAbbrechen = { aufgabeAusStunde = null },
             onSpeichern = { fach, text, faellig, foto ->
                 aufgabenViewModel.hausaufgabeHinzufuegen(fach, text, faellig, foto)

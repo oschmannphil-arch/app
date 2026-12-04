@@ -1,5 +1,8 @@
 package com.nextlesson.app.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.nextlesson.app.data.FotoAenderung
@@ -73,9 +76,14 @@ fun HausaufgabenScreen(
     onLoeschen: (String) -> Unit,
     onHinzufuegen: (fach: String, text: String, faellig: LocalDate?, foto: FotoAenderung) -> Unit,
     onBearbeiten: (id: String, fach: String, text: String, faellig: LocalDate?, foto: FotoAenderung) -> Unit,
-    fotoVersion: Int = 0
+    fotoVersion: Int = 0,
+    faecher: List<String> = emptyList(),
+    naechsterBlock: (suspend (String) -> LocalDate?)? = null
 ) {
     var dialogOffen by remember { mutableStateOf(false) }
+    var galerieOffen by remember { mutableStateOf(false) }
+    val kontext = LocalContext.current
+    val mitFoto = remember(aufgaben, fotoVersion) { aufgaben.filter { TafelFotos.vorhanden(kontext, it.id) } }
     var bearbeitungsAufgabe by remember { mutableStateOf<Hausaufgabe?>(null) }
     val dunkel = istDunkel()
     val heute = LocalDate.now()
@@ -107,6 +115,9 @@ fun HausaufgabenScreen(
                         if (it > 0) "$it überfällig" else null
                     }
                 )
+                if (mitFoto.isNotEmpty()) {
+                    TextButton(onClick = { galerieOffen = true }) { Text("📷 Tafelfotos (${mitFoto.size})") }
+                }
                 if (aufgaben.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
@@ -168,8 +179,14 @@ fun HausaufgabenScreen(
         }
     }
 
+    if (galerieOffen) {
+        FotoGalerie(mitFoto, onSchliessen = { galerieOffen = false })
+    }
+
     if (dialogOffen) {
         HausaufgabeDialog(
+            faecher = faecher,
+            naechsterBlock = naechsterBlock,
             onAbbrechen = { dialogOffen = false },
             onSpeichern = { fach, text, faellig, foto ->
                 onHinzufuegen(fach, text, faellig, foto)
@@ -181,6 +198,7 @@ fun HausaufgabenScreen(
     bearbeitungsAufgabe?.let { aufgabe ->
         HausaufgabeDialog(
             bestehendeAufgabe = aufgabe,
+            faecher = faecher,
             onAbbrechen = { bearbeitungsAufgabe = null },
             onSpeichern = { fach, text, faellig, foto ->
                 onBearbeiten(aufgabe.id, fach, text, faellig, foto)
@@ -238,11 +256,10 @@ private fun AufgabenZeile(
                         )
                     }
                 }
-                Text(
+                TextMitTabelle(
                     text = aufgabe.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    textDecoration = if (aufgabe.erledigt) TextDecoration.LineThrough else null,
-                    color = if (aufgabe.erledigt) MaterialTheme.colorScheme.onSurfaceVariant
+                    durchgestrichen = aufgabe.erledigt,
+                    farbe = if (aufgabe.erledigt) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface
                 )
                 aufgabe.faellig?.let { datum ->
@@ -264,7 +281,7 @@ private fun AufgabenZeile(
                 TextButton(onClick = { fotoOffen = true }) { Text("📷") }
             }
             if (fotoOffen) {
-                FotoDialog(aufgabe.id) { fotoOffen = false }
+                FotoDialog(aufgabe.id, aufgabe.fach, aufgabe.text) { fotoOffen = false }
             }
             IconButton(onClick = { onLoeschen(aufgabe.id) }) {
                 Icon(
@@ -294,6 +311,8 @@ internal fun HausaufgabeDialog(
     bestehendeAufgabe: Hausaufgabe? = null,
     vorschlagFach: String? = null,
     naechsteStunde: LocalDate? = null,
+    faecher: List<String> = emptyList(),
+    naechsterBlock: (suspend (String) -> LocalDate?)? = null,
     onAbbrechen: () -> Unit,
     onSpeichern: (fach: String, text: String, faellig: LocalDate?, foto: FotoAenderung) -> Unit
 ) {
@@ -305,8 +324,46 @@ internal fun HausaufgabeDialog(
     DisposableEffect(Unit) { onDispose { TafelFotos.zwischendateiLoeschen(context) } }
     // Bricht man die Kamera ab, bleibt ein schon gemachtes Foto erhalten.
     val kamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) { neuesFoto = true; fotoEntfernen = false } }
+    // Ein Bild aus der Galerie landet in derselben Zwischendatei wie ein Kamerabild. Kopiert wird im
+    // Hintergrund (Bilder aus der Cloud werden dabei erst geladen) und über eine Hilfsdatei, damit ein
+    // abgebrochenes Kopieren kein schon aufgenommenes Foto zerstört.
+    var galerieLaedt by remember { mutableStateOf(false) }
+    val haupt = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    // Wird der Dialog geschlossen, während ein Bild noch lädt, soll das Laden nichts mehr ablegen.
+    val dialogOffen = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(Unit) { onDispose { dialogOffen.set(false) } }
+    val galerie = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            galerieLaedt = true
+            Thread {
+                val ziel = TafelFotos.zwischendatei(context)
+                val hilfe = java.io.File(ziel.parentFile, "galerie.tmp")
+                val kopiert = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { ein ->
+                        hilfe.outputStream().use { aus -> ein.copyTo(aus) }
+                        true
+                    } ?: false
+                }.getOrDefault(false) && dialogOffen.get() && hilfe.length() > 0 && (hilfe.renameTo(ziel) || runCatching { hilfe.copyTo(ziel, overwrite = true); true }.getOrDefault(false))
+                hilfe.delete()
+                haupt.post {
+                    galerieLaedt = false
+                    if (kopiert) { neuesFoto = true; fotoEntfernen = false }
+                }
+            }.start()
+        }
+    }
     var fach by remember { mutableStateOf(bestehendeAufgabe?.fach ?: vorschlagFach ?: "") }
     var text by remember { mutableStateOf(bestehendeAufgabe?.text ?: "") }
+    // Diktieren: die Spracherkennung des Geräts liefert Text, der ans Feld angehängt wird.
+    var sprachFehler by remember { mutableStateOf(false) }
+    val diktat = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val gesagt = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (r.resultCode == android.app.Activity.RESULT_OK && !gesagt.isNullOrBlank()) {
+            text = if (text.isBlank()) gesagt else text.trimEnd() + " " + gesagt
+        }
+    }
+    // Text aus dem Foto lesen (frisches Kamerabild oder das gespeicherte Foto der Aufgabe).
+    var ocrStatus by remember { mutableStateOf<String?>(null) }
     // Neue Aufgabe: ab morgen; bestehende behält ihr Datum – auch "ohne Datum".
     var faellig by remember {
         mutableStateOf<LocalDate?>(if (bestehendeAufgabe != null) bestehendeAufgabe.faellig else LocalDate.now().plusDays(1))
@@ -319,18 +376,23 @@ internal fun HausaufgabeDialog(
         if (naechsteStunde != null && !datumSelbstGewaehlt) faellig = naechsteStunde
     }
 
+    // Neue Aufgabe ohne eigenes Datum: Standard ist der nächste Block dieses Fachs, nicht "morgen".
+    var blockDatum by remember { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(fach) {
+        blockDatum = null
+        if (bestehendeAufgabe != null || naechsterBlock == null || fach.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(600) // erst suchen, wenn das Tippen kurz pausiert
+        val d = try { naechsterBlock(fach) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        blockDatum = d
+        if (d != null && !datumSelbstGewaehlt && naechsteStunde == null) faellig = d
+    }
+
     AlertDialog(
         onDismissRequest = onAbbrechen,
         title = { Text(if (bestehendeAufgabe == null) "Neue Hausaufgabe" else "Hausaufgabe bearbeiten") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = fach,
-                    onValueChange = { fach = it },
-                    label = { Text("Fach") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                FachFeld(wert = fach, onWert = { fach = it }, faecher = faecher, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -338,6 +400,47 @@ internal fun HausaufgabeDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AssistChip(
+                        onClick = {
+                            sprachFehler = false
+                            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
+                                putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Was ist zu tun?")
+                            }
+                            runCatching { diktat.launch(intent) }.onFailure { sprachFehler = true }
+                        },
+                        label = { Text("🎤 Diktieren") }
+                    )
+                    if (neuesFoto || (hatAltesFoto && !fotoEntfernen)) {
+                        AssistChip(
+                            onClick = {
+                                ocrStatus = "Text wird gelesen …"
+                                val datei = if (neuesFoto) TafelFotos.zwischendatei(context)
+                                else TafelFotos.datei(context, bestehendeAufgabe!!.id)
+                                com.nextlesson.app.data.TextErkennung.aus(context, datei) { erkannt ->
+                                    if (erkannt == null) {
+                                        ocrStatus = "Kein Text erkannt."
+                                    } else {
+                                        text = if (text.isBlank()) erkannt else text.trimEnd() + "\n" + erkannt
+                                        ocrStatus = "Text übernommen – bitte prüfen."
+                                    }
+                                }
+                            },
+                            label = { Text("🔍 Text aus Foto") }
+                        )
+                    }
+                }
+                if (sprachFehler) {
+                    Text("Auf diesem Gerät ist keine Spracheingabe verfügbar.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                ocrStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+                AssistChip(
+                    onClick = { galerie.launch("image/*") },
+                    label = { Text(if (galerieLaedt) "🖼️ Bild wird geladen …" else "🖼️ Bild aus Galerie") }
+                )
                 AssistChip(
                     onClick = { kamera.launch(TafelFotos.uriFuerKamera(context)) },
                     label = {
@@ -371,6 +474,12 @@ internal fun HausaufgabeDialog(
                             label = { Text("Heute") }
                         )
                     }
+                    if (blockDatum != null && blockDatum != naechsteStunde) {
+                        AssistChip(
+                            onClick = { faellig = blockDatum; datumSelbstGewaehlt = true },
+                            label = { Text("Nächster Block") }
+                        )
+                    }
                     AssistChip(
                         onClick = { faellig = heute.plusDays(1); datumSelbstGewaehlt = true },
                         label = { Text("Morgen") }
@@ -387,7 +496,7 @@ internal fun HausaufgabeDialog(
                 Text(
                     text = faellig?.let {
                         "Gewählt: ${it.format(datumFormat)}" +
-                            if (it == naechsteStunde) " (nächste Stunde)" else ""
+                            if (it == naechsteStunde) " (nächste Stunde)" else if (it == blockDatum) " (nächster Block)" else ""
                     } ?: "Ohne Datum",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -406,7 +515,8 @@ internal fun HausaufgabeDialog(
                         }
                     )
                 },
-                enabled = text.isNotBlank()
+                // Erst speichern, wenn ein Galerie-Bild fertig geladen ist – sonst ginge es verloren.
+                enabled = text.isNotBlank() && !galerieLaedt
             ) { Text("Speichern") }
         },
         dismissButton = {
@@ -458,8 +568,90 @@ fun LeerHinweis(text: String) {
 }
 
 
+/** Aufgabentext; Zeilen der Form "A | B | C" erscheinen als Tabelle. */
 @Composable
-private fun FotoDialog(id: String, onSchliessen: () -> Unit) {
+private fun TextMitTabelle(text: String, durchgestrichen: Boolean, farbe: androidx.compose.ui.graphics.Color) {
+    val deko = if (durchgestrichen) TextDecoration.LineThrough else null
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        com.nextlesson.app.data.TabellenText.abschnitte(text).forEach { abschnitt ->
+            when (abschnitt) {
+                is com.nextlesson.app.data.TabellenText.Abschnitt.Normal ->
+                    Text(abschnitt.text, style = MaterialTheme.typography.bodyLarge, textDecoration = deko, color = farbe)
+                is com.nextlesson.app.data.TabellenText.Abschnitt.Tabelle -> {
+                    val spalten = abschnitt.zeilen.maxOf { it.size }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
+                    ) {
+                        abschnitt.zeilen.forEachIndexed { i, zeile ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                for (c in 0 until spalten) {
+                                    Text(
+                                        text = zeile.getOrElse(c) { "" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal,
+                                        textDecoration = deko,
+                                        color = farbe,
+                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                    )
+                                }
+                            }
+                            if (i < abschnitt.zeilen.size - 1) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Alle Tafelfotos, nach Fach gruppiert; ein Tipp öffnet das Foto groß. */
+@Composable
+private fun FotoGalerie(aufgaben: List<Hausaufgabe>, onSchliessen: () -> Unit) {
+    var gross by remember { mutableStateOf<String?>(null) }
+    val gruppen = remember(aufgaben) {
+        aufgaben.groupBy { com.nextlesson.app.data.FachName.schluessel(it.fach) }
+            .values.sortedBy { it.first().fach.lowercase() }
+    }
+    AlertDialog(
+        onDismissRequest = onSchliessen,
+        title = { Text("Tafelfotos") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                gruppen.forEach { liste ->
+                    Text(
+                        com.nextlesson.app.ui.theme.fachAnzeige(liste.first().fach.ifBlank { "Ohne Fach" }),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        liste.sortedByDescending { it.erstelltAm }.forEach { a ->
+                            val context = LocalContext.current
+                            val vorschau by produceState<ImageBitmap?>(null, a.id) {
+                                value = withContext(Dispatchers.IO) { TafelFotos.laden(context, a.id, maxKante = 256)?.asImageBitmap() }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { gross = a.id }
+                            ) {
+                                vorschau?.let { Image(bitmap = it, contentDescription = "Foto: ${a.text}", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onSchliessen) { Text("Schließen") } }
+    )
+    gross?.let { id -> FotoDialog(id, aufgaben.firstOrNull { it.id == id }?.fach.orEmpty(), aufgaben.firstOrNull { it.id == id }?.text.orEmpty()) { gross = null } }
+}
+
+@Composable
+private fun FotoDialog(id: String, fach: String, aufgabenText: String, onSchliessen: () -> Unit) {
     val context = LocalContext.current
     val bild by produceState<ImageBitmap?>(null, id) {
         value = withContext(Dispatchers.IO) { TafelFotos.laden(context, id)?.asImageBitmap() }
@@ -474,6 +666,52 @@ private fun FotoDialog(id: String, onSchliessen: () -> Unit) {
                 Image(bitmap = b, contentDescription = "Foto zur Hausaufgabe", modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton(onClick = onSchliessen) { Text("Schließen") } }
+        confirmButton = { TextButton(onClick = onSchliessen) { Text("Schließen") } },
+        dismissButton = {
+            // Das Foto geht an die Claude-App; dort läuft die Lösung, nicht in dieser App.
+            TextButton(onClick = { claudeLoesen(context, id, fach, aufgabenText) }) { Text("🤖 Mit Claude lösen") }
+        }
     )
+}
+
+/**
+ * Schickt das Foto samt Aufgabentext an die Claude-App (oder, wenn sie fehlt, an eine andere App aus
+ * dem Teilen-Menü). Die App selbst ruft keine KI auf und speichert keinen Schlüssel.
+ */
+private fun claudeLoesen(context: android.content.Context, id: String, fach: String, aufgabenText: String) {
+    val quelle = TafelFotos.datei(context, id)
+    if (!quelle.exists() || quelle.length() == 0L) {
+        android.widget.Toast.makeText(context, "Kein Foto gefunden", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        val ordner = java.io.File(context.cacheDir, "teilen").apply { mkdirs() }
+        val kopie = java.io.File(ordner, "hausaufgabe.jpg")
+        quelle.copyTo(kopie, overwrite = true)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", kopie)
+        val frage = com.nextlesson.app.data.LoesePrompt.fuer(fach, aufgabenText)
+        val senden = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("image/jpeg")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            // Bewusst ohne EXTRA_TEXT: Die Claude-App nimmt sonst nur den Text und lässt das Bild fallen.
+            // Die Frage steht stattdessen in der Zwischenablage.
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        senden.clipData = android.content.ClipData.newUri(context.contentResolver, "Foto", uri)
+        // Viele KI-Apps übernehmen beim Teilen nur das Foto, nicht den Text. Darum liegt die Frage zusätzlich
+        // in der Zwischenablage und lässt sich dort ins Feld einfügen.
+        runCatching {
+            val zwischenablage = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            zwischenablage.setPrimaryClip(android.content.ClipData.newPlainText("Hausaufgabe", frage))
+        }
+        // Erst direkt an die Claude-App; gibt es sie nicht, zeigt Android das normale Teilen-Menü.
+        val direkt = android.content.Intent(senden).setPackage("com.anthropic.claude")
+        val ziel = try {
+            context.startActivity(direkt)
+            "Claude"
+        } catch (e: android.content.ActivityNotFoundException) {
+            context.startActivity(android.content.Intent.createChooser(senden, "Mit KI-App lösen"))
+            "der KI-App"
+        }
+        android.widget.Toast.makeText(context, "Prompt kopiert – in $ziel ins Feld einfügen", android.widget.Toast.LENGTH_LONG).show()
+    }
 }
