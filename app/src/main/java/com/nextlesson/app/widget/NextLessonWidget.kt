@@ -347,14 +347,14 @@ class NextLessonWidget : GlanceAppWidget() {
     private fun kurzerKopf(inhalt: WidgetDataStore.WidgetInhalt): String = when {
         inhalt.tag != null -> inhalt.tag
         inhalt.istVorschau -> "danach"
-        inhalt.stunde > 0 -> "${inhalt.stunde}. Stunde"
+        inhalt.stunde > 0 -> "${inhalt.stundenText ?: "${inhalt.stunde}."} Stunde"
         else -> "als Nächstes"
     }
 
     private fun langerKopf(inhalt: WidgetDataStore.WidgetInhalt): String = when {
         inhalt.tag != null -> "Als Nächstes · ${inhalt.tag}"
         inhalt.istVorschau -> "Gleich vorbei · als Nächstes"
-        inhalt.stunde > 0 -> "Nächste Stunde · ${inhalt.stunde}."
+        inhalt.stunde > 0 -> "Nächste Stunde · ${inhalt.stundenText ?: "${inhalt.stunde}."}"
         else -> "Nächste Stunde"
     }
 

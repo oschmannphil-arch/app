@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.nextlesson.app.data.AufgabenStore
+import com.nextlesson.app.data.alsBlockPlan
+import com.nextlesson.app.data.alsBloecke
 import com.nextlesson.app.data.CredentialsStore
 import com.nextlesson.app.data.PlanKlausur
 import com.nextlesson.app.data.Aenderung
@@ -102,6 +104,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
         var anzeige: Pair<LocalDate, NaechsteStundeErgebnis>? = null
         var anzeigePlan: TagesPlan? = null
+        var anzeigeStundenText: String? = null
         var anzeigeGeprueftUm: Long = System.currentTimeMillis()
         var naechsteGrenzzeitMillis: Long = Long.MAX_VALUE
         val klausurenProTag = HashMap<LocalDate, List<PlanKlausur>>()
@@ -153,14 +156,19 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
             // 2. Erste passende Stunde für das Widget suchen.
             if (anzeige == null) {
+                // Doppelstunden als ein Block (90 Min) zeigen, nicht in zwei 45-Minuten-Hälften.
+                val blockPlan = plan.alsBlockPlan()
                 val treffer = if (datum == heute) {
-                    plan.naechsteStunde(jetzt)
+                    blockPlan.naechsteStunde(jetzt)
                 } else {
-                    plan.ersteStunde()?.let { NaechsteStundeErgebnis(it, istVorschau = false) }
+                    blockPlan.ersteStunde()?.let { NaechsteStundeErgebnis(it, istVorschau = false) }
                 }
                 if (treffer != null) {
                     anzeige = datum to treffer
                     anzeigePlan = plan
+                    anzeigeStundenText = plan.stunden.alsBloecke()
+                        .firstOrNull { it.erste.stunde == treffer.lesson.stunde && it.erste.fach == treffer.lesson.fach }
+                        ?.stundenKurz
                     anzeigeGeprueftUm = success.geprueftUm
                 }
             }
@@ -197,7 +205,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
                 ergebnis = treffer.second,
                 klasse = anzeigePlan?.klasse.orEmpty(),
                 datum = treffer.first,
-                geprueftUm = anzeigeGeprueftUm
+                geprueftUm = anzeigeGeprueftUm,
+                stundenText = anzeigeStundenText
             )
         }
         NextLessonWidgetReceiver.alleWidgetsAktualisieren(applicationContext)

@@ -30,7 +30,8 @@ class WidgetDataStore(context: Context) {
         klasse: String,
         datum: LocalDate? = null,
         fehlermeldung: String? = null,
-        geprueftUm: Long = System.currentTimeMillis()
+        geprueftUm: Long = System.currentTimeMillis(),
+        stundenText: String? = null
     ) {
         val editor = prefs.edit()
         editor.putString(KEY_KLASSE, klasse)
@@ -46,6 +47,8 @@ class WidgetDataStore(context: Context) {
             editor.putString(KEY_BEGINN, lesson.beginn?.format(zeitFmt))
             editor.putString(KEY_ENDE, lesson.ende?.format(zeitFmt))
             editor.putInt(KEY_STUNDE, lesson.stunde)
+            // Bei Doppelstunden "1.–2." statt nur "1." – das Widget zeigt dann den ganzen Block.
+            if (stundenText != null) editor.putString(KEY_STUNDEN_TEXT, stundenText) else editor.remove(KEY_STUNDEN_TEXT)
             editor.putBoolean(KEY_AENDERUNG, lesson.hatAenderung)
             editor.putBoolean(KEY_ENTFAELLT, lesson.entfaellt)
             editor.putBoolean(KEY_VORSCHAU, ergebnis.istVorschau)
@@ -83,6 +86,7 @@ class WidgetDataStore(context: Context) {
         val beginn: String?,
         val ende: String?,
         val stunde: Int,
+        val stundenText: String? = null,
         val tag: String?,
         val hatAenderung: Boolean,
         val entfaellt: Boolean,
@@ -121,6 +125,7 @@ class WidgetDataStore(context: Context) {
         beginn = prefs.getString(KEY_BEGINN, null),
         ende = prefs.getString(KEY_ENDE, null),
         stunde = prefs.getInt(KEY_STUNDE, 0),
+        stundenText = prefs.getString(KEY_STUNDEN_TEXT, null),
         tag = if (prefs.contains(KEY_DATUM)) {
             tagLabel(LocalDate.ofEpochDay(prefs.getLong(KEY_DATUM, 0L)), LocalDate.now())
         } else {
@@ -169,6 +174,7 @@ class WidgetDataStore(context: Context) {
         private const val KEY_BEGINN = "beginn"
         private const val KEY_ENDE = "ende"
         private const val KEY_STUNDE = "stunde"
+        private const val KEY_STUNDEN_TEXT = "stunden_text"
         private const val KEY_TAG = "tag"
         private const val KEY_DATUM = "datum_epoch_day"
         private const val KEY_AENDERUNG = "aenderung"

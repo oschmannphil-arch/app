@@ -27,6 +27,24 @@ class BloeckeTest {
     }
 
     @Test
+    fun widgetZeigtDenGanzenBlockMit90Minuten() {
+        val plan = TagesPlan(
+            kopf = PlanKopf("", "", "1"), klasse = "12/5",
+            stunden = listOf(std(1, "07:15", "08:00", "MAT2"), std(2, "08:00", "08:45", "MAT2"), std(3, "09:05", "09:50", "DEU1"))
+        ).alsBlockPlan()
+        // In der ersten Hälfte der Doppelstunde läuft der ganze Block bis 08:45.
+        val laufend = plan.naechsteStunde(t("07:30"))!!
+        assertEquals(t("07:15") to t("08:45"), laufend.lesson.beginn to laufend.lesson.ende)
+        assertEquals(false, laufend.istVorschau)
+        // In der zweiten Hälfte (mehr als 5 Minuten vor Ende) zeigt das Widget weiter denselben Block.
+        assertEquals("MAT2", plan.naechsteStunde(t("08:10"))!!.lesson.fach)
+        // Kurz vor Blockende: Vorschau auf die nächste Stunde.
+        val danach = plan.naechsteStunde(t("08:42"))!!
+        assertEquals("DEU1", danach.lesson.fach)
+        assertEquals(true, danach.istVorschau)
+    }
+
+    @Test
     fun grossePauseOderAndereDetailsTrennen() {
         // 2. → 3. Stunde mit 20 Minuten Pause: kein Block.
         assertEquals(
