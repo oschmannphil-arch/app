@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import com.nextlesson.app.data.Freiblock
+import com.nextlesson.app.data.alsBlockPlan
+import com.nextlesson.app.data.alsBloecke
 import com.nextlesson.app.data.alsEintraege
 import com.nextlesson.app.data.hinweisKurz
 import com.nextlesson.app.data.Freizeit
@@ -247,7 +249,20 @@ fun HomeScreen(
     LaunchedEffect(heuteDatum, persoenlich.datum) {
         if (persoenlich.istHeute && persoenlich.datum != heuteDatum) onTagVorbei()
     }
-    val naechste = if (istHeute) plan.naechsteStunde(jetzt) else persoenlich.naechste
+    // Doppelstunden als ein Block (90 Min): "1.–2. Stunde 07:15–08:45", Countdown bis zum Blockende.
+    val tagesBloecke = remember(plan) { plan.stunden.alsBloecke() }
+    val blockPlan = remember(plan) { plan.alsBlockPlan() }
+    val naechste = if (istHeute) {
+        blockPlan.naechsteStunde(jetzt)
+    } else {
+        persoenlich.naechste?.let { n ->
+            tagesBloecke.firstOrNull { b -> b.stunden.any { it.stunde == n.lesson.stunde } }
+                ?.let { b -> n.copy(lesson = b.zusammengefasst) } ?: n
+        }
+    }
+    val naechsteBlock = remember(tagesBloecke, naechste) {
+        tagesBloecke.firstOrNull { b -> b.stunden.any { it.stunde == naechste?.lesson?.stunde } }
+    }
     val dunkel = istDunkel()
     // Freistunden im Zeitraster der Schule (auch vor der ersten Stunde), je an der Stelle der
     // Stunde, die danach kommt.
@@ -299,7 +314,7 @@ fun HomeScreen(
         item {
             Spacer(Modifier.height(4.dp))
             if (naechste != null) {
-                HeroKarte(naechste, istHeute, persoenlich.datum, jetzt, dunkel)
+                HeroKarte(naechste, istHeute, persoenlich.datum, jetzt, dunkel, naechsteBlock?.stundenKurz)
             } else {
                 LeerKarte(tagVorbei = tagVorbei, laedt = aktualisiertGerade)
             }
@@ -390,7 +405,7 @@ fun HomeScreen(
                 freiVor[block.ersteIndex]?.let { FreistundenZeile(it) }
                 StundenZeile(
                     lesson = lesson,
-                    istNaechste = block.stunden.any { it.stunde == naechste?.lesson?.stunde },
+                    istNaechste = block.stunden.any { s -> naechsteBlock?.stunden?.any { it.stunde == s.stunde } == true },
                     laeuftGerade = istHeute && laeuft(lesson, jetzt),
                     dunkel = dunkel,
                     onClick = { onStundeAntippen(block.erste) },
@@ -551,7 +566,8 @@ private fun HeroKarte(
     istHeute: Boolean,
     datum: LocalDate,
     jetzt: LocalTime,
-    dunkel: Boolean
+    dunkel: Boolean,
+    stundenKurz: String? = null
 ) {
     val lesson = ergebnis.lesson
     val status = lesson.status
@@ -665,7 +681,7 @@ private fun HeroKarte(
                     val ende = lesson.ende
                     if (beginn != null) {
                         InfoBlock(
-                            titel = "${lesson.stunde}. Stunde",
+                            titel = "${stundenKurz ?: "${lesson.stunde}."} Stunde",
                             wert = if (ende != null) {
                                 "${beginn.format(zeitFormat)}–${ende.format(zeitFormat)}"
                             } else {

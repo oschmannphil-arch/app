@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { alsEintraege, blockErste, blockStundenText, blockZusammengefasst } from '../logic/bloecke';
+import { alsBloecke, alsEintraege, blockErste, blockStundenKurz, blockStundenText, blockZusammengefasst } from '../logic/bloecke';
 import { anwesenheit } from '../logic/freizeit';
 import { berechneUebersicht, istUeberfaellig, pruefungsArtText, tageBis, type Pruefung, type Uebersicht } from '../logic/aufgaben';
 import { aenderungsText } from '../logic/aenderungen';
@@ -43,7 +43,7 @@ function Info(p: { titel: string; wert: string; alt?: string | null; gewicht?: n
   );
 }
 
-function HeroKarte(p: { ergebnis: NaechsteStundeErgebnis; istHeute: boolean; datum: Datum; jetzt: number }) {
+function HeroKarte(p: { ergebnis: NaechsteStundeErgebnis; istHeute: boolean; datum: Datum; jetzt: number; stundenKurz?: string | null }) {
   const { farbe, anzeige } = useFach();
   const l = p.ergebnis.lesson;
   const istEntfall = l.status === 'ENTFALL';
@@ -77,7 +77,7 @@ function HeroKarte(p: { ergebnis: NaechsteStundeErgebnis; istHeute: boolean; dat
           <Info titel="Raum" wert={istEntfall ? '—' : l.raum || '—'} alt={l.raumGeaendert ? l.originalRoom : null} />
           {l.beginn !== null && (
             <Info
-              titel={`${l.stunde}. Stunde`}
+              titel={`${p.stundenKurz ?? `${l.stunde}.`} Stunde`}
               wert={l.ende !== null ? `${uhrzeitText(l.beginn)}–${uhrzeitText(l.ende)}` : uhrzeitText(l.beginn)}
               gewicht={1.2}
             />
@@ -261,7 +261,15 @@ function Tagesplan(p: {
   const plan = pp.plan;
   const istHeute = pp.istHeute && pp.datum === heute;
   // Heute wird "nächste Stunde" mit der tickenden Uhr neu bestimmt.
-  const naechste = istHeute ? naechsteStunde(plan, jetzt) : pp.naechste;
+  // Doppelstunden als ein Block (90 Min): "1.–2. Stunde 07:15–08:45", Countdown bis zum Blockende.
+  const tagesBloecke = alsBloecke(plan.stunden);
+  const blockPlan = { ...plan, stunden: tagesBloecke.map(blockZusammengefasst) };
+  const blockZu = (nr: number | undefined) => tagesBloecke.find((b) => b.stunden.some((s) => s.stunde === nr));
+  const naechsteRoh = istHeute ? naechsteStunde(blockPlan, jetzt) : pp.naechste;
+  const naechste = naechsteRoh && !istHeute
+    ? { ...naechsteRoh, lesson: blockZu(naechsteRoh.lesson.stunde) ? blockZusammengefasst(blockZu(naechsteRoh.lesson.stunde)!) : naechsteRoh.lesson }
+    : naechsteRoh;
+  const naechsterBlock = blockZu(naechste?.lesson.stunde);
   const raster = zeitrasterVon(pp.gesamt);
   const freiVorMap = freiVor(plan, raster);
   const eintraege = alsEintraege(plan.stunden, design.bloecke);
@@ -299,7 +307,7 @@ function Tagesplan(p: {
       {ferien && <div class="klein" style={{ fontWeight: 600 }}>🏖️ {ferien} (ohne Gewähr)</div>}
 
       {naechste ? (
-        <HeroKarte ergebnis={naechste} istHeute={istHeute} datum={pp.datum} jetzt={jetzt} />
+        <HeroKarte ergebnis={naechste} istHeute={istHeute} datum={pp.datum} jetzt={jetzt} stundenKurz={naechsterBlock ? blockStundenKurz(naechsterBlock) : null} />
       ) : (
         <Karte style={{ borderRadius: 24, padding: 24 }}>
           <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--on-surface)' }}>{tagVorbei ? 'Schluss für heute' : 'Frei'}</div>
@@ -353,7 +361,7 @@ function Tagesplan(p: {
             {freiVorMap.get(block.ersteIndex) && <FreistundenZeile block={freiVorMap.get(block.ersteIndex)!} />}
             <StundenZeile
               l={l}
-              istNaechste={block.stunden.some((s) => s.stunde === naechste?.lesson.stunde)}
+              istNaechste={block.stunden.some((s) => naechsterBlock?.stunden.some((n) => n.stunde === s.stunde))}
               laeuftGerade={istHeute && laeuft(l, jetzt)}
               onClick={() => p.onStunde(blockErste(block), pp.datum)}
               stundenText={design.bloecke ? blockStundenText(block) : null}
