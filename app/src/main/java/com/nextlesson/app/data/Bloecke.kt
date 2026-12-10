@@ -65,6 +65,9 @@ private fun Lesson.schliesstAn(b: Lesson, maxPauseMinuten: Long): Boolean {
     return true
 }
 
+/** Der Plan mit Blöcken statt Einzelstunden (Doppelstunde = eine Stunde von Beginn der ersten bis Ende der zweiten). */
+fun TagesPlan.alsBlockPlan(): TagesPlan = copy(stunden = stunden.alsBloecke().map { it.zusammengefasst })
+
 /** Für die Anzeige: als Blöcke ([bloecke] = true) oder jede Stunde als eigener Eintrag. */
 fun List<Lesson>.alsEintraege(bloecke: Boolean): List<StundenBlock> =
     if (bloecke) alsBloecke() else mapIndexed { i, l -> StundenBlock(i, listOf(l)) }

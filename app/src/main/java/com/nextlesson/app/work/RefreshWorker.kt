@@ -1,13 +1,15 @@
 package com.nextlesson.app.work
 
-import com.nextlesson.app.data.AusfallStatistik
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.nextlesson.app.data.AufgabenStore
+import com.nextlesson.app.data.alsBlockPlan
+import com.nextlesson.app.data.alsBloecke
 import com.nextlesson.app.data.CredentialsStore
 import com.nextlesson.app.data.PlanKlausur
 import com.nextlesson.app.data.Aenderung
+import com.nextlesson.app.data.AenderungsVerlauf
 import com.nextlesson.app.data.Freizeit
 import com.nextlesson.app.data.FreundFreiTracker
 import com.nextlesson.app.data.FreundeStore
@@ -102,11 +104,12 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
         var anzeige: Pair<LocalDate, NaechsteStundeErgebnis>? = null
         var anzeigePlan: TagesPlan? = null
+        var anzeigeStundenText: String? = null
         var anzeigeGeprueftUm: Long = System.currentTimeMillis()
         var naechsteGrenzzeitMillis: Long = Long.MAX_VALUE
         val klausurenProTag = HashMap<LocalDate, List<PlanKlausur>>()
-        val ausfallStatistik = AusfallStatistik(applicationContext)
-        ausfallStatistik.aufraeumen()
+        val aenderungsVerlauf = AenderungsVerlauf(applicationContext)
+        aenderungsVerlauf.aufraeumen()
 
         tage.forEach { (datum, ergebnis) ->
             val success = ergebnis as? PlanResult.Success ?: return@forEach
@@ -119,6 +122,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
             //    nichts Neues enthalten.
             if (success.aus == Quelle.NETZ) {
                 val aktuell = Aenderung.von(plan.stunden)
+                aenderungsVerlauf.vergleiche(datum, aktuell)
                 val neu = aenderungsTracker.neueAenderungen(datum, aktuell)
                 // Gemeldet wird nur, was eingeschaltet ist und noch bevorsteht.
                 fun zeigen(a: Aenderung) = a.art in gemeldeteArten && a.nochRelevant(datum, heute, jetzt)
@@ -134,9 +138,6 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
                 // Klausuren aus dem Plan (nur eigene Kurse, da der Plan schon gefiltert ist).
                 klausurenProTag[datum] = PlanKlausur.ausStunden(datum, plan.stunden)
-
-                // Für die Ausfall-Statistik (Einstellungen).
-                ausfallStatistik.merken(datum, plan.stunden)
 
                 // Neue gemeinsame Freistunde mit einem Freund (z.B. weil bei ihm etwas ausfällt).
                 // Nur rechnen, wenn sich der Plan dieses Tages oder die Auswahl geändert hat: Das
@@ -155,14 +156,19 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
 
             // 2. Erste passende Stunde für das Widget suchen.
             if (anzeige == null) {
+                // Doppelstunden als ein Block (90 Min) zeigen, nicht in zwei 45-Minuten-Hälften.
+                val blockPlan = plan.alsBlockPlan()
                 val treffer = if (datum == heute) {
-                    plan.naechsteStunde(jetzt)
+                    blockPlan.naechsteStunde(jetzt)
                 } else {
-                    plan.ersteStunde()?.let { NaechsteStundeErgebnis(it, istVorschau = false) }
+                    blockPlan.ersteStunde()?.let { NaechsteStundeErgebnis(it, istVorschau = false) }
                 }
                 if (treffer != null) {
                     anzeige = datum to treffer
                     anzeigePlan = plan
+                    anzeigeStundenText = plan.stunden.alsBloecke()
+                        .firstOrNull { it.erste.stunde == treffer.lesson.stunde && it.erste.fach == treffer.lesson.fach }
+                        ?.stundenKurz
                     anzeigeGeprueftUm = success.geprueftUm
                 }
             }
@@ -199,7 +205,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) :
                 ergebnis = treffer.second,
                 klasse = anzeigePlan?.klasse.orEmpty(),
                 datum = treffer.first,
-                geprueftUm = anzeigeGeprueftUm
+                geprueftUm = anzeigeGeprueftUm,
+                stundenText = anzeigeStundenText
             )
         }
         NextLessonWidgetReceiver.alleWidgetsAktualisieren(applicationContext)

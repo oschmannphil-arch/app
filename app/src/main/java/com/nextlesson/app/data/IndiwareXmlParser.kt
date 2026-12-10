@@ -75,6 +75,14 @@ object IndiwareXmlParser {
 
     // Kein Wortanfang-Test: gesamtText hängt die Felder einer Stunde ohne Trennzeichen aneinander.
 
+    /**
+     * Zeichen, die auch dann einen Ausfall bedeuten, wenn eine Vertretungslehrkraft eingetragen ist:
+     * ausdrücklich "entfällt", kein Unterricht, Aufgaben/Unterricht von zu Hause oder online.
+     */
+    private val HARTER_AUSFALL = Regex(
+        """entf(ä|ae)llt|kein(e|en)?\s+unterricht|moodle|online|distanz|zuhause|zu hause|homeoffice"""
+    )
+
     /** "kein Unterricht", "keinen Unterricht" – nicht "Vertretungsunterricht, keine Pause". */
     private val KEIN_UNTERRICHT = Regex("""kein(e|en)?\s+unterricht""")
 
@@ -207,8 +215,14 @@ object IndiwareXmlParser {
 
             val raum = raumEl.textOrEmpty()
             val nurStriche = fach.isNotEmpty() && fach.all { !it.isLetterOrDigit() }
-            val infoText = info.lowercase()
-            val gesamtText = std.textContent.orEmpty().lowercase()
+            val infoRoh = info.lowercase()
+            val gesamtRoh = std.textContent.orEmpty().lowercase()
+            // Ausfälle ANDERER Kurse in der Info ("BIO1 … fällt aus") betreffen diese Stunde nicht – außer an
+            // Klausurtagen: Dort bedeutet die Liste, wer schreibt, und wird später gesondert ausgewertet.
+            val eigeneKurse = listOfNotNull(nrZuKurs[nr], fach).map { it.trim().lowercase() }.filter { k -> k.any { it.isLetterOrDigit() } }.toSet()
+            val klausurTag = KLAUSUR_WOERTER.containsMatchIn(gesamtRoh)
+            val infoText = if (klausurTag) infoRoh else ohneFremdenAusfall(infoRoh, eigeneKurse)
+            val gesamtText = if (klausurTag) gesamtRoh else ohneFremdenAusfall(gesamtRoh, eigeneKurse)
             
             // Priorität 1: Infotext-Keywords (ENTFALL)
             // Wir prüfen sowohl das Info-Feld als auch den gesamten Text der Stunde (gesamtText),
@@ -235,8 +249,18 @@ object IndiwareXmlParser {
             // ausdrücklichem Entfall ("Klausur entfällt").
             val istKlausur = KLAUSUR_WOERTER.containsMatchIn(gesamtText)
             val explizitEntfall = ENTFALL_PHRASEN.any { infoText.contains(it) } || hatStrich
-            val entfaelltFinal = if (istKlausur) explizitEntfall
-            else hatEntfallInfo || hatStrich || istAusfallFlag
+            // Vertretung: Eine andere, echte Lehrkraft ist eingetragen ("Le" mit LeAe). Dann findet die
+            // Stunde statt – auch wenn die Info sagt, wer fehlt ("Frau X fällt aus") oder dass Aufgaben
+            // bearbeitet werden. Nur harte Zeichen (entfällt, online, "---", Ausfall-Kennzeichen) zählen.
+            val vertretungslehrkraft = lehrerEl.hatAttribut("LeAe") && lehrer.any { it.isLetter() } &&
+                lehrer.trim() != "---" && !ENTFALL_WOERTER_LEHRER.containsMatchIn(lehrerRoh.lowercase())
+            val harterAusfall = std.getAttribute("Ausfall") == "1" || hatStrich || fach.isBlank() || nurStriche ||
+                HARTER_AUSFALL.containsMatchIn(infoText)
+            val entfaelltFinal = when {
+                istKlausur -> explizitEntfall
+                vertretungslehrkraft -> harterAusfall
+                else -> hatEntfallInfo || hatStrich || istAusfallFlag
+            }
 
             var fachGeaendert = fachEl.hatAttribut("FaAe")
             val raumGeaendertAttribut = raumEl.hatAttribut("RaAe")

@@ -2,7 +2,6 @@ package com.nextlesson.app.ui
 
 import com.nextlesson.app.ui.theme.fachAnzeige
 import com.nextlesson.app.data.Noten
-import com.nextlesson.app.data.AusfallStatistik
 import com.nextlesson.app.ui.theme.FarbThema
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,6 +99,12 @@ fun EinstellungenScreen(
     fachNamen: List<String> = emptyList(),
     fachFarben: Map<String, Int> = emptyMap(),
     onFachFarbe: (String, Int?) -> Unit = { _, _ -> },
+    eigenerTon: Float = 30f,
+    onEigenerTon: (Float) -> Unit = {},
+    dichte: com.nextlesson.app.data.Listendichte = com.nextlesson.app.data.Listendichte.NORMAL,
+    onDichte: (com.nextlesson.app.data.Listendichte) -> Unit = {},
+    fachNamenEigene: Map<String, String> = emptyMap(),
+    onFachName: (String, String?) -> Unit = { _, _ -> },
     update: UpdateZustand = UpdateZustand.Unbekannt,
     installierterBuild: Int = 0,
     onUpdatePruefen: () -> Unit = {},
@@ -107,6 +112,7 @@ fun EinstellungenScreen(
     onUpdateInstallieren: () -> Unit = {}
 ) {
     var farbDialog by rememberSaveable { mutableStateOf(false) }
+    var namenDialog by rememberSaveable { mutableStateOf(false) }
     // Schulnummer und Benutzername überstehen Drehen und App-Wechsel; das Passwort bewusst nicht,
     // damit es nicht im gespeicherten Bildschirmzustand landet.
     var schulnummer by rememberSaveable { mutableStateOf(credentials?.schulnummer.orEmpty()) }
@@ -114,17 +120,20 @@ fun EinstellungenScreen(
     var passwort by remember { mutableStateOf(credentials?.passwort.orEmpty()) }
     var zeitDialog by remember { mutableStateOf(false) }
 
+    var offeneText by rememberSaveable { mutableStateOf("") }
+    val offene = offeneText.split(",")
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Spacer(Modifier.height(4.dp))
 
+        Abschnitt("Meldungen & Erinnerung", offen = "meld" in offene, onKlick = { offeneText = if ("meld" in offene) offene.filter { it != "meld" }.joinToString(",") else (offene + "meld").joinToString(",") }) {
         BenachrichtigungenKarte()
-
         // --- Erinnerung ---
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -175,6 +184,38 @@ fun EinstellungenScreen(
             }
         }
 
+        // --- Widget ---
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Großer Widget-Text", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Vergrößert die Schriftart im Homescreen-Widget.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = grosserText,
+                    onCheckedChange = onGrosserTextSetzen
+                )
+            }
+        }
+
+        }
+
+        Abschnitt("Kurse & Freunde", offen = "kurse" in offene, onKlick = { offeneText = if ("kurse" in offene) offene.filter { it != "kurse" }.joinToString(",") else (offene + "kurse").joinToString(",") }) {
         // --- Kurse ---
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -206,6 +247,19 @@ fun EinstellungenScreen(
             }
         }
 
+        // --- Freunde ---
+        // Braucht die Kursliste der Schule – also erst, wenn ein Zugang gespeichert ist.
+        if (credentials != null) {
+            FreundeEinstellungenKarte(
+                freunde = freunde,
+                onBearbeiten = onFreundBearbeiten,
+                onLinkImportieren = onLinkImportieren
+            )
+        }
+
+        }
+
+        Abschnitt("Darstellung", offen = "darst" in offene, onKlick = { offeneText = if ("darst" in offene) offene.filter { it != "darst" }.joinToString(",") else (offene + "darst").joinToString(",") }) {
         // --- Darstellung ---
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -229,8 +283,25 @@ fun EinstellungenScreen(
                         FilterChip(selected = farbThema == t, onClick = { onFarbThema(t) }, label = { Text(t.anzeige) })
                     }
                 }
+                if (farbThema == FarbThema.EIGEN) {
+                    Text("Eigener Farbton: ${eigenerTon.toInt()}°", style = MaterialTheme.typography.labelMedium)
+                    androidx.compose.material3.Slider(
+                        value = eigenerTon,
+                        onValueChange = onEigenerTon,
+                        valueRange = 0f..360f
+                    )
+                }
+                Text("Stundenliste", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.nextlesson.app.data.Listendichte.entries.forEach { d ->
+                        FilterChip(selected = dichte == d, onClick = { onDichte(d) }, label = { Text(d.anzeige) })
+                    }
+                }
                 OutlinedButton(onClick = { farbDialog = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Farbe pro Fach anpassen")
+                }
+                OutlinedButton(onClick = { namenDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Eigene Fachnamen")
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -250,49 +321,9 @@ fun EinstellungenScreen(
             }
         }
 
-        // --- Statistik ---
-        AusfallKarte()
-
-        // --- Freunde ---
-        // Braucht die Kursliste der Schule – also erst, wenn ein Zugang gespeichert ist.
-        if (credentials != null) {
-            FreundeEinstellungenKarte(
-                freunde = freunde,
-                onBearbeiten = onFreundBearbeiten,
-                onLinkImportieren = onLinkImportieren
-            )
         }
 
-        // --- Widget ---
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Großer Widget-Text", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Vergrößert die Schriftart im Homescreen-Widget.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = grosserText,
-                    onCheckedChange = onGrosserTextSetzen
-                )
-            }
-        }
-
-        // --- Zugangsdaten ---
+        Abschnitt("Zugang zu Indiware mobil", offen = "konto" in offene, onKlick = { offeneText = if ("konto" in offene) offene.filter { it != "konto" }.joinToString(",") else (offene + "konto").joinToString(",") }) {
         Text(
             text = "Zugang zu Indiware mobil",
             style = MaterialTheme.typography.titleMedium,
@@ -339,10 +370,25 @@ fun EinstellungenScreen(
         ) {
             Text("Zugang speichern")
         }
+        }
 
-        UpdateKarte(update, installierterBuild, onUpdatePruefen, onUpdateLaden, onUpdateInstallieren)
-        VersionsZeile()
+        Abschnitt("App & Update", offen = "app" in offene, onKlick = { offeneText = if ("app" in offene) offene.filter { it != "app" }.joinToString(",") else (offene + "app").joinToString(",") }) {
+
+            UpdateKarte(update, installierterBuild, onUpdatePruefen, onUpdateLaden, onUpdateInstallieren)
+            WebAppKarte()
+            VersionsZeile()
+        }
+
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (namenDialog) {
+        FachNamenDialog(
+            faecher = fachNamen,
+            namen = fachNamenEigene,
+            onName = onFachName,
+            onFertig = { namenDialog = false }
+        )
     }
 
     if (farbDialog) {
@@ -365,6 +411,68 @@ fun EinstellungenScreen(
                 zeitDialog = false
             }
         )
+    }
+}
+
+/** Aufklappbarer Einstellungsbereich; startet eingeklappt. */
+@Composable
+private fun Abschnitt(titel: String, offen: Boolean, onKlick: () -> Unit, inhalt: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onKlick).padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(titel, style = MaterialTheme.typography.titleMedium)
+            Text(if (offen) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (offen) {
+            Column(
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { inhalt() }
+        }
+    }
+}
+
+private const val WEB_APP_URL = "https://oschmannphil-arch.github.io/app/"
+
+/** Link zur Web-Version (z. B. für Freunde mit iPhone): öffnen oder weitergeben. */
+@Composable
+private fun WebAppKarte() {
+    val kontext = LocalContext.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Web-App (iPhone & Browser)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Für Freunde ohne Android: im Browser öffnen, am iPhone in Safari über „Teilen → Zum Home-Bildschirm“ installieren.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(WEB_APP_URL, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    kontext.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEB_APP_URL)))
+                }) { Text("Öffnen") }
+                OutlinedButton(onClick = {
+                    val senden = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "NextLesson als Web-App: $WEB_APP_URL")
+                    }
+                    kontext.startActivity(Intent.createChooser(senden, "Link teilen"))
+                }) { Text("Link teilen") }
+            }
+        }
     }
 }
 
@@ -609,6 +717,43 @@ private fun FachFarbenDialog(
     )
 }
 
+/** Eigene Anzeigenamen (z. B. "Mathe" statt "MAT") pro Fach; leer = Name aus dem Plan. */
+@Composable
+private fun FachNamenDialog(
+    faecher: List<String>,
+    namen: Map<String, String>,
+    onName: (String, String?) -> Unit,
+    onFertig: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onFertig,
+        title = { Text("Eigene Fachnamen") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (faecher.isEmpty()) {
+                    Text("Sobald dein Plan geladen ist, erscheinen hier deine Fächer.", style = MaterialTheme.typography.bodyMedium)
+                }
+                faecher.forEach { fach ->
+                    // Pro Fach ein eigener Textzustand; gespeichert wird bei jeder Eingabe.
+                    var text by remember(fach) { mutableStateOf(namen[FachName.schluessel(fach)].orEmpty()) }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it.take(24); onName(fach, text) },
+                        label = { Text(fach) },
+                        placeholder = { Text("Name aus dem Plan") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onFertig) { Text("Fertig") } }
+    )
+}
+
 /** Zeigt, welcher Build installiert ist – so sieht man, ob ein Update angekommen ist. */
 @Composable
 private fun VersionsZeile() {
@@ -693,63 +838,5 @@ private fun UpdateKarte(
                 }
             }
         }
-    }
-}
-
-
-/** Wie viele Stunden fielen in diesem Halbjahr aus – ab dem Moment, an dem die App den Plan sah. */
-@Composable
-private fun AusfallKarte() {
-    val context = LocalContext.current
-    var offen by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ausfall-Statistik", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { offen = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Ausgefallene Stunden anzeigen")
-            }
-        }
-    }
-    if (offen) {
-        val heute = remember { java.time.LocalDate.now() }
-        val (von, bis) = remember { Noten.halbjahrGrenzen(heute) }
-        val ergebnis = remember { AusfallStatistik(context).auswerten(von, bis, heute) }
-        AlertDialog(
-            onDismissRequest = { offen = false },
-            title = { Text("Ausfälle · ${Noten.halbjahr(heute)}") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (ergebnis.tage == 0 && ergebnis.kommend == 0) {
-                        Text("Noch keine Daten – die App merkt sich den Plan, sobald sie ihn lädt.")
-                    } else {
-                        Text(
-                            "${ergebnis.ausgefallen} von ${ergebnis.stundenGesamt} Stunden fielen aus (${ergebnis.anteilProzent} %) – an ${ergebnis.tage} Schultagen.",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        if (ergebnis.kommend > 0) Text("Dazu kommen ${ergebnis.kommend} angekündigte Ausfälle.")
-                        ergebnis.proFach.forEach { (fach, anzahl) ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(fachAnzeige(fach))
-                                Text("$anzahl", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Text(
-                        "Gezählt wird ab dem ersten Mal, dass die App den Plan geladen hat – Tage davor fehlen. Klausuren zählen nicht als Ausfall.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { offen = false }) { Text("Schließen") } }
-        )
     }
 }

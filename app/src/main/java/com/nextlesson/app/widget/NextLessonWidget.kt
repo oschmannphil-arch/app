@@ -76,6 +76,14 @@ class NextLessonWidget : GlanceAppWidget() {
         val niedrig = groesse.height < 130.dp
 
         val alarm = inhalt.hatAenderung || inhalt.entfaellt
+        // Läuft ein Ferienabschnitt und gibt es keine Stunde zu zeigen, steht im Widget: "Du hast Ferien".
+        val heuteDatum = java.time.LocalDate.now()
+        val ferien = if (inhalt.fach == null) com.nextlesson.app.data.Ferien.freiSeit(heuteDatum) else null
+        val kontext = LocalContext.current
+        // Tippen aufs Widget öffnet die App (Aktualisieren geht über den ↻-Knopf im Kopf).
+        val oeffnen = Intent(kontext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
         val hintergrund = if (alarm) R.drawable.widget_bg_alarm else R.drawable.widget_bg
 
         Column(
@@ -83,15 +91,37 @@ class NextLessonWidget : GlanceAppWidget() {
                 .fillMaxSize()
                 .background(ImageProvider(hintergrund))
                 .padding(horizontal = if (kompakt) 12.dp else 16.dp, vertical = 12.dp)
-                .clickable(actionRunCallback<RefreshAction>()),
+                .clickable(actionStartActivity(oeffnen)),
             horizontalAlignment = Alignment.Start
         ) {
             val scaling = if (inhalt.grosserText) 1.4f else 1.0f
             fun scaled(size: Int): TextUnit = (size * scaling).sp
 
-            Kopfzeile(inhalt, kompakt, alarm, ::scaled)
+            Kopfzeile(inhalt, kompakt, alarm, ::scaled, ferien != null)
 
             when {
+                ferien != null -> {
+                    Spacer(GlanceModifier.height(4.dp))
+                    Text(
+                        text = "Du hast Ferien! 🏖️",
+                        style = TextStyle(
+                            color = TextStark,
+                            fontSize = scaled(if (kompakt) 20 else 24),
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 2
+                    )
+                    Text(
+                        text = if (heuteDatum.isBefore(ferien.von)) {
+                            "${ferien.name} beginnen am ${ferien.von.format(java.time.format.DateTimeFormatter.ofPattern("d.M."))}"
+                        } else {
+                            "${ferien.name} noch bis ${ferien.bis.format(java.time.format.DateTimeFormatter.ofPattern("d.M."))}"
+                        },
+                        style = TextStyle(color = TextSchwach, fontSize = scaled(if (kompakt) 12 else 14)),
+                        maxLines = 2
+                    )
+                }
+
                 inhalt.fehlermeldung != null -> {
                     Spacer(GlanceModifier.height(4.dp))
                     Text(
@@ -132,9 +162,10 @@ class NextLessonWidget : GlanceAppWidget() {
         inhalt: WidgetDataStore.WidgetInhalt,
         kompakt: Boolean,
         alarm: Boolean,
-        scaled: (Int) -> TextUnit
+        scaled: (Int) -> TextUnit,
+        ferien: Boolean = false
     ) {
-        val countdown = inhalt.countdown()
+        val countdown = if (ferien) null else inhalt.countdown()
 
         if (kompakt) {
             // Auf 2x2 nur ein kurzes Wort, sonst rutscht der Kopf über zwei Zeilen.
@@ -143,7 +174,7 @@ class NextLessonWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = kurzerKopf(inhalt),
+                    text = if (ferien) "Ferien" else kurzerKopf(inhalt),
                     style = TextStyle(
                         color = if (alarm) AlarmFarbe else TextSchwach,
                         fontSize = scaled(11),
@@ -167,7 +198,7 @@ class NextLessonWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = langerKopf(inhalt),
+                    text = if (ferien) "Ferien" else langerKopf(inhalt),
                     style = TextStyle(
                         color = if (alarm) AlarmFarbe else TextSchwach,
                         fontSize = scaled(12),
@@ -186,9 +217,23 @@ class NextLessonWidget : GlanceAppWidget() {
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
+                AktualisierenKnopf(scaled)
                 SucheKnopf(scaled)
             }
         }
+    }
+
+    /** "↻": holt den Plan neu, ohne die App zu öffnen. */
+    @Composable
+    private fun AktualisierenKnopf(scaled: (Int) -> TextUnit) {
+        Text(
+            text = "↻",
+            style = TextStyle(color = TextStark, fontSize = scaled(14), fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            modifier = GlanceModifier
+                .padding(start = 10.dp, top = 0.dp, bottom = 0.dp)
+                .clickable(actionRunCallback<RefreshAction>())
+        )
     }
 
     /** "Suche": öffnet die App direkt in der Lehrer-/Raumsuche, Tastatur auf. */
@@ -302,14 +347,14 @@ class NextLessonWidget : GlanceAppWidget() {
     private fun kurzerKopf(inhalt: WidgetDataStore.WidgetInhalt): String = when {
         inhalt.tag != null -> inhalt.tag
         inhalt.istVorschau -> "danach"
-        inhalt.stunde > 0 -> "${inhalt.stunde}. Stunde"
+        inhalt.stunde > 0 -> "${inhalt.stundenText ?: "${inhalt.stunde}."} Stunde"
         else -> "als Nächstes"
     }
 
     private fun langerKopf(inhalt: WidgetDataStore.WidgetInhalt): String = when {
         inhalt.tag != null -> "Als Nächstes · ${inhalt.tag}"
         inhalt.istVorschau -> "Gleich vorbei · als Nächstes"
-        inhalt.stunde > 0 -> "Nächste Stunde · ${inhalt.stunde}."
+        inhalt.stunde > 0 -> "Nächste Stunde · ${inhalt.stundenText ?: "${inhalt.stunde}."}"
         else -> "Nächste Stunde"
     }
 
